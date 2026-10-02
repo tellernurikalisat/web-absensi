@@ -43,17 +43,30 @@ export default function App() {
     if (tab === 'izin') getIzin()
   }, [tab])
 
+  
   async function getData() {
     showLoading()
-
-    const { data, error } = await supabase
-      .from('lap_absensi')
-      .select('*')
-      .order('tanggal', { ascending: false })
-
-    if (!error && data) setData(data)
-
-    hideLoading()
+  
+    try {
+      const { data, error } = await supabase
+        .from('settings')
+        .select('*')
+  
+      if (error) throw error
+  
+      setSettings(data || [])
+  
+    } catch (err: any) {
+      console.error('Gagal mengambil settings:', err)
+  
+      showDialog(
+        err?.message || 'Gagal memuat pengaturan',
+        'error'
+      )
+  
+    } finally {
+      hideLoading()
+    }
   }
 
   async function getDashboardData() {
@@ -748,31 +761,83 @@ function Setting({ menu }: { menu: string | null }) {
   }
 
   // 🔥 SIMPAN (SUPPORT GROUP)
+  
+  
   async function simpan() {
+    if (!selected) {
+      showDialog('Pilih pengaturan terlebih dahulu', 'error')
+      return
+    }
+  
     showLoading()
-
+  
     try {
       if (selected.type === 'group') {
-        const updates = Object.keys(selected.values).map((k) => ({
-          key: k,
-          value: selected.values[k]
-        }))
-
-        await supabase.from('settings').upsert(updates)
-      } else {
-        await supabase
+        const updates = Object.entries(selected.values).map(
+          ([key, item]: [string, any]) => ({
+            key,
+            value:
+              item !== null && typeof item === 'object'
+                ? JSON.stringify(item)
+                : String(item ?? '')
+          })
+        )
+  
+        if (updates.length === 0) {
+          throw new Error('Tidak ada data pengaturan untuk disimpan')
+        }
+  
+        const { error } = await supabase
           .from('settings')
-          .update({ value: selected.value })
-          .eq('key', selected.key)
+          .upsert(updates, {
+            onConflict: 'key'
+          })
+  
+        if (error) throw error
+  
+      } else if (selected.type === 'single') {
+        if (!selected.key) {
+          throw new Error('Key pengaturan tidak ditemukan')
+        }
+  
+        const { error } = await supabase
+          .from('settings')
+          .upsert(
+            [
+              {
+                key: selected.key,
+                value: String(selected.value ?? '')
+              }
+            ],
+            {
+              onConflict: 'key'
+            }
+          )
+  
+        if (error) throw error
+  
+      } else {
+        throw new Error('Jenis pengaturan tidak valid')
       }
-
-      showDialog('Berhasil disimpan', 'success')
-      getData()
-    } catch {
-      showDialog('Gagal simpan', 'error')
+  
+      await getData()
+  
+      showDialog(
+        'Pengaturan berhasil disimpan',
+        'success'
+      )
+  
+    } catch (err: any) {
+      console.error('Kesalahan menyimpan pengaturan:', err)
+  
+      showDialog(
+        err?.message || 'Pengaturan gagal disimpan',
+        'error'
+      )
+  
+    } finally {
+      hideLoading()
     }
-
-    hideLoading()
   }
 
   async function simpanJadwal() {
@@ -999,6 +1064,23 @@ function Setting({ menu }: { menu: string | null }) {
                 </button>
               </div>
             )}
+
+            
+            {/* TOMBOL SIMPAN SETTINGS */}
+            {(selected.type === 'single' ||
+              selected.type === 'group') && (
+              <div className="mt-6 flex gap-3">
+            
+                <button
+                  onClick={simpan}
+                  className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg shadow"
+                >
+                  Simpan Settings
+                </button>
+            
+              </div>
+            )}
+              
             </div>
 
             {selected?.type === 'jadwal' && (
